@@ -192,7 +192,7 @@ Você:    Pode.
 
 Agente:  Nota emitida.
          • NFS-e nº 27
-         • Chave de acesso: 41999992211222333000181… (50 dígitos)
+         • Chave de acesso: 41999992211222333000181… (50 caracteres)
          • Situação: NFS-e Gerada
          • PDF: ~/.nfseai/pdf/NFSe_27_....pdf (versão para impressão do portal)
 ```

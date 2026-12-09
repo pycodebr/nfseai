@@ -2,6 +2,31 @@
 
 Todas as versões publicadas do nfseai. O formato segue o [versionamento semântico](https://semver.org/lang/pt-BR/).
 
+## Não publicado
+
+- **Remapeamento da emissão completa** depois da mudança do portal em dezembro de 2026, com o formulário
+  capturado no navegador em dezembro de 2026 e um ensaio completo no portal de produção:
+  - Pessoas: campos novos `MotivoEmissao` (vazio quando o emitente é o prestador) e
+    `Prestador.TipoPessoa`, `Tomador.TipoPessoa` e `Intermediario.TipoPessoa`; `PreencherInfoIBSCBS` e `Tomador.LocalDomicilio` passam a ir duas vezes,
+    como o navegador envia.
+  - Serviço: CST e cClassTrib do IBS/CBS (vazios sem o grupo IBS/CBS), novos campos de comércio exterior e
+    `Complemento.DocumentoReferenciaObrigatorio`; saíram `NumeroRE`, `NumeroDI` e
+    `ValorServicoMoedaEstrangeira`.
+  - Valores: o ajuste da base de cálculo (`ISSQN.HaAjusteValorBC`, `ValoresAjusteBC.*`) substituiu a
+    dedução/redução; saiu `Valores.ValorRecebidoIntermediario`; o cliente confere os novos sinalizadores
+    ocultos (`ExigeGrupoIbsCbs`, `EhImportacao` e outros) e recusa o passo se indicarem outro cenário.
+  - `VerificarIncidencia` passou a exigir `inscTom`, `cMunDest` e `inscDest` (sem eles responde 404).
+- A chave de acesso passou a ter letras no código aleatório (ex.: `...250748271KQ7M3`): `CHAVE_RE` aceita
+  o formato novo, que antes deixava a emissão como "incerta" e a listagem de emitidas vazia.
+- A página da nota renomeou os painéis ("Informações da NFS-e", "Informações da DPS", "Tomador/Adquirente",
+  "ISSQN"); `NotaDetalhe` lê os dois leiautes. O painel de cancelamento no leiaute novo ainda não foi visto.
+- Proteções da revisão: recusa competências fora da janela em que a tela deixa responder sobre IBS/CBS
+  (`dtAceiteIBSCBS` e `dtObrigatorioIBSCBS`), confere a ordem dos campos repetidos e as opções pré-marcadas na tela Valores.
+- `tools/check_release.py` reconhece a chave alfanumérica ao procurar chaves reais nas fixtures.
+- Relatório completo para os mantenedores em `docs/remapeamento-2026-12.md`.
+- O corpo de CPF (`pessoas_pf`) nas fixtures foi derivado do corpo de CNPJ capturado, aplicando as diferenças
+  da captura anterior; não houve nova captura com tomador CPF.
+
 ## 0.1.1 (2026-11-10)
 
 - `setup.sh` tenta a instalação dos pacotes uma segunda vez, sem cache, quando o download falha (um download

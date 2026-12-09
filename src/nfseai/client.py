@@ -55,6 +55,15 @@ API = f'{APP_PATH}/api/emissaodps'
 MAX_LIST_WINDOW_DAYS = 30
 
 
+def _data_do_script(html, nome):
+    """Lê uma data 'DD/MM/AAAA' atribuída a uma variável JavaScript da tela (ex.: dtObrigatorioIBSCBS)."""
+    found = re.search(rf"\b{nome}\s*=\s*'(\d{{2}})/(\d{{2}})/(\d{{4}})'", html)
+    if found is None:
+        raise PortalChangedError(f'a tela "Pessoas" não informa mais a variável {nome} (datas do IBS/CBS)')
+    dia, mes, ano = (int(parte) for parte in found.groups())
+    return date(ano, mes, dia)
+
+
 def _br_date(value):
     return value.strftime('%d/%m/%Y')
 
@@ -123,17 +132,20 @@ class Consultas:
         return self._session.get_json(f'{API}/BuscarNomeServico', params=params).get('results', [])
 
     def verificar_incidencia(self, *, municipio_emissor, municipio_tomador, municipio_prestacao,
-                             codigo_tributacao_nacional, competencia, optante_mei=False):
+                             codigo_tributacao_nacional, competencia, optante_mei=False, inscricao_tomador=''):
         return self._session.get_json(
             f'{API}/VerificarIncidencia',
             params={
                 'cMunEmi': municipio_emissor,
                 'cMunTom': municipio_tomador,
+                'cMunDest': '',
                 'cMunPre': municipio_prestacao,
                 'cTribNac': codigo_tributacao_nacional,
                 'cTribMun': '',
                 'dtCompet': competencia.isoformat(),
                 'cEhOptanteMei': 'true' if optante_mei else 'false',
+                'inscTom': inscricao_tomador,
+                'inscDest': '',
             },
         )
 
@@ -191,9 +203,9 @@ class Notas:
             cursor = window_end + timedelta(days=1)
 
     def get(self, chave_acesso):
-        """Detalhe de uma NFS-e pela chave de acesso de 50 dígitos."""
+        """Detalhe de uma NFS-e pela chave de acesso de 50 caracteres."""
         if not CHAVE_RE.fullmatch(chave_acesso or ''):
-            raise NfseValidationError('chave de acesso deve ter 50 dígitos', ['chave inválida'])
+            raise NfseValidationError('chave de acesso deve ter 50 caracteres', ['chave inválida'])
         response = self._session.get(f'{APP_PATH}/Notas/Visualizar/Index/{chave_acesso}')
         nota = parse_nota_detalhe(response.text)
         if nota.chave_acesso != chave_acesso:
@@ -271,14 +283,74 @@ class Emissao:
                 f'formulário "{passo}" mudou no portal; campos ausentes: {missing}; campos novos: {unknown}. '
                 'Remapeie o passo antes de emitir.'
             )
+        soup = None
+        for name, pattern in contracts.REPEATED_FIELDS.items():
+            if name not in sent:
+                continue
+            soup = soup or soup_of(html)
+            live_pattern = []
+            for element in soup.find_all('input', attrs={'name': name}):
+                kind = (element.get('type') or 'text').lower()
+                if not (kind == 'radio' and live_pattern and live_pattern[-1] == 'radio'):
+                    live_pattern.append(kind)
+            if tuple(live_pattern) != pattern or list(fields).count(name) != len(pattern):
+                raise PortalChangedError(
+                    f'formulário "{passo}" mudou no portal: o campo {name} aparece como {live_pattern} '
+                    f'(mapeado: {list(pattern)}). Remapeie o passo antes de emitir.'
+                )
 
     @staticmethod
     def _build(fields, values):
-        """Monta o corpo do POST na ordem do navegador; campos sem valor vão vazios."""
+        """Monta o corpo do POST na ordem do navegador; campos sem valor vão vazios.
+
+        Um campo que o navegador envia mais de uma vez (oculto + botão de opção) recebe uma
+        lista com um valor por ocorrência, na ordem do contrato.
+        """
         unknown = set(values) - set(fields)
         if unknown:
             raise PortalChangedError(f'campos fora do contrato: {sorted(unknown)}')
-        return [(name, values.get(name, '')) for name in fields]
+        seen = {}
+        body = []
+        for name in fields:
+            value = values.get(name, '')
+            if isinstance(value, (list, tuple)):
+                index = seen.get(name, 0)
+                if index >= len(value):
+                    raise PortalChangedError(f'campo {name} aparece mais vezes no contrato do que valores informados')
+                seen[name] = index + 1
+                value = value[index]
+            body.append((name, value))
+        for name, value in values.items():
+            if isinstance(value, (list, tuple)) and seen.get(name, 0) != len(value):
+                raise PortalChangedError(f'campo {name} tem mais valores informados do que ocorrências no contrato')
+        return body
+
+    @staticmethod
+    def _expect_selected(html, expected, passo):
+        """Confere botões de opção marcados e opções selecionadas que o portal traz preenchidos.
+
+        Se a tela vier com outra opção marcada do que a que o cliente envia, o portal está
+        indicando outro cenário: recusa em vez de sobrescrever.
+        """
+        soup = soup_of(html)
+        for name, value in expected.items():
+            live = []
+            for element in soup.find_all(attrs={'name': name}):
+                if element.name == 'input' and (element.get('type') or '').lower() == 'radio':
+                    if element.has_attr('checked'):
+                        live.append(element.get('value') or '')
+                elif element.name == 'select':
+                    live += [
+                        option.get('value') or ''
+                        for option in element.find_all('option')
+                        if option.has_attr('selected')
+                    ]
+            divergentes = [item for item in live if item and item != value]
+            if divergentes:
+                raise UnsupportedScenario(
+                    f'passo "{passo}": o portal trouxe {name}={divergentes[0]!r} marcado (mapeado: {value!r}); '
+                    'cenário não suportado'
+                )
 
     @staticmethod
     def _expect_hidden(html, expected, passo):
@@ -314,6 +386,19 @@ class Emissao:
         inscricao = self._session.inscricao
         html = self._session.get(f'{APP_PATH}/DPS/Pessoas').text
         self._check_contract(html, contracts.PESSOAS_FIELDS, contracts.PESSOAS_KNOWN_UNSENT, 'Pessoas')
+        # A tela só deixa responder "Preencher IBS/CBS?" entre dtAceiteIBSCBS e dtObrigatorioIBSCBS; fora
+        # dessa janela o JS trava a resposta e o corpo do POST muda. Só a janela foi mapeada.
+        aceite = _data_do_script(html, 'dtAceiteIBSCBS')
+        obrigatorio = _data_do_script(html, 'dtObrigatorioIBSCBS')
+        if competencia < aceite:
+            raise UnsupportedScenario(
+                f'competência anterior a {_br_date(aceite)}: a tela "Pessoas" muda nesse caso e não foi mapeada'
+            )
+        if competencia >= obrigatorio:
+            raise UnsupportedScenario(
+                f'a partir de {_br_date(obrigatorio)} o portal exige as informações IBS/CBS, que ainda não foram '
+                'mapeadas neste cliente'
+            )
 
         municipios = self._consultas.municipios_para_emissao(inscricao, competencia)
         if len(municipios) != 1:
@@ -347,9 +432,14 @@ class Emissao:
         values = {
             'NotaDoMei': 'False',
             'Prestador.LocalDomicilio': '0',
-            'PreencherInfoIBSCBS': '0',
+            # oculto + botão de opção "Preencher as informações IBS/CBS?" = não
+            'PreencherInfoIBSCBS': ['0', '0'],
             'DataCompetencia': _br_date(competencia),
             'TipoEmitente': '1',
+            # Emitente = prestador: a tela deixa o motivo vazio (só existe na emissão pelo
+            # tomador ou intermediário) e marca o papel de cada painel em *.TipoPessoa.
+            'MotivoEmissao': '',
+            'Prestador.TipoPessoa': 'Prestador',
             'Prestador.EnderecoNacional.NomeMunicipio': municipio['Nome'],
             'Prestador.EnderecoNacional.CodigoMunicipio': str(municipio['Codigo']),
             'Prestador.InscricaoMunicipal': cadastro.get('InscricaoMunicipal') or '',
@@ -365,11 +455,14 @@ class Emissao:
             'Prestador.EnderecoNacional.Numero': endereco.get('Numero') or '',
             'Prestador.EnderecoNacional.Complemento': endereco.get('Complemento') or '',
             'Prestador.EnderecoNacional.Bairro': endereco.get('Bairro') or '',
-            'Tomador.LocalDomicilio': '1',
+            'Tomador.TipoPessoa': 'Tomador',
+            # botão de opção "Brasil" + oculto que a tela mantém em 0
+            'Tomador.LocalDomicilio': ['1', '0'],
             'Tomador.Inscricao': format_document(documento),
             'Tomador.Nome': nome,
             'Tomador.Telefone': request.tomador.telefone,
             'Tomador.Email': request.tomador.email,
+            'Intermediario.TipoPessoa': 'Nenhum',
             'Intermediario.LocalDomicilio': '0',
         }
         fields = list(contracts.PESSOAS_FIELDS)
@@ -402,6 +495,7 @@ class Emissao:
             'ServicoPrestado.PreencherInfoIBSCBS': 'NAO',
             'Obra.EhObrigatorio': 'False',
             'Evento.EhObrigatorio': 'False',
+            'Complemento.DocumentoReferenciaObrigatorio': 'False',
         }, 'Serviço')
 
         codigo_emissor = str(municipio_emissor['Codigo'])
@@ -436,6 +530,7 @@ class Emissao:
             codigo_tributacao_nacional=codigo_servico,
             competencia=request.competencia,
             optante_mei=(hidden_value(html, 'hdfEhEmpresaMei') or '').lower() == 'true',
+            inscricao_tomador=hidden_value(html, 'hdfInscricaoTomador') or '',
         )
         unsupported = [
             key for key in ('EhAtividadeObra', 'EhAtividadeEvento', 'EhExportacao') if incidencia.get(key)
@@ -474,6 +569,10 @@ class Emissao:
             'Obra.EhObrigatorioImovel': 'False',
             'Evento.EhObrigatorio': 'False',
             'Complemento.InformacoesComplementares': servico.informacoes_complementares,
+            # Sem o grupo IBS/CBS, CST e cClassTrib vão vazios (a tela só os preenche com o grupo).
+            'ServicoPrestado.CodigoSituacaoTributaria': '',
+            'ServicoPrestado.CodigoClassificacaoTributaria': '',
+            'Complemento.DocumentoReferenciaObrigatorio': 'False',
         }
         self._post_step(
             f'{APP_PATH}/DPS/Servico', params, self._build(contracts.SERVICO_FIELDS, values), 'Serviço',
@@ -489,24 +588,43 @@ class Emissao:
             'ISSQN.RegimeEspecialParametrizado': 'NENHUM',
             'ISSQN.AliquotaDeveSerInformada': 'False',
             'ValorTributos.PreencherInfoIBSCBS': 'NAO',
+            'ValorTributos.ExigeGrupoIbsCbs': 'NAO',
+            'ValorTributos.ExigeGrupoTributacaoRegular': 'NAO',
+            'ValorTributos.PermiteDiferimento': 'NAO',
+            'ValorTributos.PossibilidadeCreditoPresumido': 'NAO',
+            'ISSQN.EhImportacao': 'False',
             'ISSQN.HaSuspensao': 'NAO',
             'ISSQN.HaBeneficioMunicipal': 'NAO',
             'TributacaoFederal.PISCofins.EhObrigatorio': 'False',
+        }, 'Valores')
+        self._expect_selected(html, {
+            'ISSQN.TributacaoISSQN': '1',
+            'ISSQN.RegimeEspecial': '0',
+            'ISSQN.HaSuspensao': '0',
+            'ISSQN.HaRetencao': '0',
+            'ISSQN.HaBeneficioMunicipal': '0',
+            'ISSQN.HaAjusteValorBC': '0',
         }, 'Valores')
         values = {
             'ISSQN.RegimeEspecialParametrizado': 'NENHUM',
             'ISSQN.AliquotaDeveSerInformada': 'False',
             'ValorTributos.PreencherInfoIBSCBS': 'NAO',
+            'ValorTributos.ExigeGrupoIbsCbs': 'NAO',
+            'ValorTributos.ExigeGrupoTributacaoRegular': 'NAO',
+            'ValorTributos.PermiteDiferimento': 'NAO',
+            'ValorTributos.PossibilidadeCreditoPresumido': 'NAO',
+            'ISSQN.EhImportacao': 'False',
             'Valores.ValorServico': format_money(request.valor),
             'ISSQN.TributacaoISSQN': '1',
             'ISSQN.RegimeEspecial': '0',
-            'ISSQN.HaSuspensao': 'NAO',
+            # oculto + botão de opção "não" (o navegador envia os dois)
+            'ISSQN.HaSuspensao': ['NAO', '0'],
             'ISSQN.HaRetencao': '0',
-            'ISSQN.HaBeneficioMunicipal': 'NAO',
+            'ISSQN.HaBeneficioMunicipal': ['NAO', '0'],
             'ISSQN.ValorMonetarioReducaoBCObrigatorio': 'False',
             'ISSQN.ValorPercentualReducaoBCObrigatorio': 'False',
-            'ISSQN.HaDeducaoReducao': 'NAO',
-            'DeducaoReducao.TipoDeducaoReducaoObrigatorio': 'NAO',
+            # "Há ajuste da base de cálculo?" = não (substituiu a dedução/redução)
+            'ISSQN.HaAjusteValorBC': '0',
             'TributacaoFederal.PISCofins.EhObrigatorio': 'False',
             'ValorTributos.TipoValorTributos': str(tributacao.tipo_valor_tributos),
         }

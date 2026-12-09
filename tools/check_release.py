@@ -61,7 +61,7 @@ def main():
         raw = re.findall(r'(?<!\d)(?:\d{14}|\d{11})(?!\d)', text)
         unknown = {re.sub(r'\D', '', value) for value in formatted + raw} - FAKE_DOCUMENTS
         check(not unknown, f'{path.name}: documento que não é dos fictícios: {sorted(unknown)}')
-        for key in re.findall(r'(?<!\d)\d{50}(?!\d)', text):
+        for key in re.findall(r'(?<![0-9A-Za-z])\d{9}[0-9A-Z]{14}\d{17}[0-9A-Z]{10}(?![0-9A-Za-z])', text):
             check(key[9:23] in FAKE_DOCUMENTS, f'{path.name}: chave de acesso de emitente não fictício')
 
     if problems:

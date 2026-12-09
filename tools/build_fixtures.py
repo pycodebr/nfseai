@@ -30,7 +30,7 @@ FAKE_CPFS = ['52998224725', '11144477735', '39053344705']
 FAKE_PJ = ('11.444.777/0001-61', 'TOMADORA EXEMPLO LTDA')
 LONG_TOKEN = re.compile(r'(?<![A-Za-z0-9/])[A-Za-z0-9+_-]{60,}={0,2}')
 IDR = re.compile(r'(idr=|id="hdfIdr"[^>]*value="|data-id="|data-idr=")([A-Za-z0-9]{20,})')
-ACCESS_KEY = re.compile(r'(?<!\d)\d{50}(?!\d)')
+ACCESS_KEY = re.compile(r'(?<![0-9A-Za-z])\d{9}[0-9A-Z]{14}\d{17}[0-9A-Z]{10}(?![0-9A-Za-z])')
 DEFAULT_KEEP = ['1', '0', 'BR']
 
 
@@ -186,6 +186,12 @@ def build(state, out, config):
         extra = ''.join(
             str(i) for i in soup.find_all('input', type='hidden') if not i.get('name') and i.find_parent('form') is None
         )
+        if step == 'step1':
+            # o cliente lê as datas do IBS/CBS de um script da tela
+            raw = (pages / f'form-{step}.html').read_text(encoding='utf-8')
+            datas = re.findall(r"\b(?:dtAceiteIBSCBS|dtObrigatorioIBSCBS)\s*=\s*'[^']*'", raw)
+            if datas:
+                extra = '<script>' + ' '.join(f'var {data};' for data in datas) + '</script>' + extra
         save(f'form-{step}.html', f'<html><body>{extra}{form}</body></html>')
 
     # Modal de cancelamento

@@ -34,7 +34,7 @@ Observações da listagem:
 
 - O filtro de datas usa a data de geração e aceita no máximo 30 dias. Sem datas, o portal mostra os últimos 30 dias. Janela maior devolve "Nenhum registro encontrado".
 - `busca` pesquisa pelo nome do tomador. CPF, chave de acesso e número da nota não retornam resultado.
-- Cada linha (`tr`) traz `data-chave` (identificador interno opaco, aqui chamado `rowKey`), `data-situacao` (`P100_GERADA` para nota ativa) e `data-valor`. A chave de acesso de 50 dígitos está no link "Visualizar".
+- Cada linha (`tr`) traz `data-chave` (identificador interno opaco, aqui chamado `rowKey`), `data-situacao` (`P100_GERADA` para nota ativa) e `data-valor`. A chave de acesso (50 caracteres) está no link "Visualizar".
 - A presença dos botões `.btnCancelar` e `.btnSubstituir` indica as ações disponíveis para a nota.
 - O `rowKey` de uma nota também aparece no link "Imprimir" da página de detalhe, o que permite chegar nele a partir da chave de acesso.
 
@@ -62,7 +62,7 @@ A emissão tem quatro telas: Pessoas → Serviço → Valores → Emitir NFS-e. 
 
 A resposta da emissão vem na própria requisição, sem redirecionamento: um alerta `.alert-success` com "A NFS-e foi gerada com sucesso" e uma lista `dl` com a chave de acesso, o município gerador, a competência, o emitente, o tomador, o serviço e os valores. A página traz ainda os botões "Baixar XML" e "Baixar DANFSe" (os dois passam pelo hCaptcha) e "Visualizar NFS-e". O rascunho deixa de existir depois da emissão.
 
-A nota emitida por este caminho sai com série de DPS `70000`, número sequencial próprio dessa série, versão da aplicação `EmissorWeb_1.6.0.0` e ambiente gerador "2 - Sefin Nacional NFS-e". A chave de acesso tem 50 dígitos: município (7), ambiente gerador (1), tipo de inscrição (1), inscrição do emitente (14), número da NFS-e (13), ano e mês (4), código (9) e dígito verificador (1).
+A nota emitida por este caminho sai com série de DPS `70000`, número sequencial próprio dessa série, versão da aplicação `EmissorWeb_1.6.0.0` e ambiente gerador "2 - Sefin Nacional NFS-e". A chave de acesso tem 50 caracteres: município (7), ambiente gerador (1), tipo de inscrição (1), inscrição do emitente (14), número da NFS-e (13), ano e mês (4), código (9) e dígito verificador (1). Desde dezembro de 2026 o código pode ter letras (e a inscrição, com o CNPJ alfanumérico).
 
 O botão "Emitir NFS-e" (`#btnProsseguir`, `value="DPS"`) apenas navega para `/DPS/NFSe/Index?idr=...`. No login por certificado o valor é `AssinaturaDps` e a emissão passa pelo Assinador Serpro (`AssinaturaDPS/ObterXmlDPS`, `AssinaturaDPS/ProcessarDPS`, `DPS/NFSe/FinalizarAssinaturaNFSe`); esse modo não é suportado. A emissão não pede captcha.
 
@@ -82,7 +82,7 @@ Todas em `/api/emissaodps/`. As oito primeiras foram validadas; `Cep` e a últim
 | `RecuperarInfoPessoaJuridicaTomador/{cnpj}?data=AAAA-MM-DD` | | nome e endereço do tomador pessoa jurídica |
 | `BuscarNomeMunicipio` | `term`, `q`, `_type=query` | busca de município por nome (`id` = código IBGE) |
 | `BuscarNomeServico` | `term`, `q`, `_type=query` | busca do código de tributação nacional |
-| `VerificarIncidencia` | `cMunEmi`, `cMunTom`, `cMunPre`, `cTribNac`, `cTribMun`, `dtCompet` (AAAA-MM-DD), `cEhOptanteMei` | incidência do ISSQN e situação do convênio do município |
+| `VerificarIncidencia` | `cMunEmi`, `cMunTom`, `cMunDest`, `cMunPre`, `cTribNac`, `cTribMun`, `dtCompet` (AAAA-MM-DD), `cEhOptanteMei`, `inscTom` (documento formatado), `inscDest` (desde dez/2026; sem eles responde 404) | incidência do ISSQN e situação do convênio do município |
 | `Cep/{cep}` | | endereço por CEP (envia `Authorization` com o `accessToken` da página) |
 | `RecuperarListaDeIndOp`, `RecuperarListaDeCClassTrib`, `RecuperarInfoCClassTrib`, `recuperarbeneficio*`, `verificarretencoes` | | IBS/CBS, benefícios e retenções (mapeados, não usados) |
 
