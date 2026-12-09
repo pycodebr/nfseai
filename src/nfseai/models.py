@@ -147,6 +147,18 @@ class NotaDetalhe:
     def campo(self, secao, rotulo, default=''):
         return (self.secoes.get(secao) or {}).get(rotulo, default)
 
+    def _campo_em(self, *pares):
+        """Primeiro valor encontrado entre pares (seção, rótulo).
+
+        Em dezembro de 2026 o portal renomeou os painéis da página da nota (ex.: "Identificação
+        da NFS-e" virou "Informações da NFS-e"); os dois leiautes continuam aceitos.
+        """
+        for secao, rotulo in pares:
+            valor = self.campo(secao, rotulo)
+            if valor:
+                return valor
+        return ''
+
     @property
     def cancelamento(self):
         """Dados do evento de cancelamento (autor, data, motivo, justificativa) ou dict vazio."""
@@ -162,11 +174,11 @@ class NotaDetalhe:
         cancelamento; o que muda é a presença do evento de cancelamento."""
         if self.cancelada:
             return 'NFS-e cancelada'
-        return self.campo('Outras Informações', 'Situação da NFS-e')
+        return self._campo_em(('Outras Informações', 'Situação da NFS-e'), ('Informações da NFS-e', 'Situação'))
 
     @property
     def valor_servico(self):
-        return parse_money(self.campo('Tributação Municipal', 'Valor do Serviço'))
+        return parse_money(self._campo_em(('Tributação Municipal', 'Valor do Serviço'), ('ISSQN', 'Valor do Serviço')))
 
     @property
     def numero_nfse(self):
@@ -175,7 +187,9 @@ class NotaDetalhe:
 
     @property
     def data_geracao(self):
-        return self.campo('Identificação da NFS-e', 'Data de geração')
+        return self._campo_em(
+            ('Identificação da NFS-e', 'Data de geração'), ('Informações da NFS-e', 'Data de geração')
+        )
 
     @property
     def competencia(self):
@@ -188,21 +202,21 @@ class NotaDetalhe:
 
     @property
     def numero_dps(self):
-        return self.campo('Identificação do DPS', 'Número')
+        return self._campo_em(('Identificação do DPS', 'Número'), ('Informações da DPS', 'Número'))
 
     @property
     def serie_dps(self):
-        return self.campo('Identificação do DPS', 'Série')
+        return self._campo_em(('Identificação do DPS', 'Série'), ('Informações da DPS', 'Série'))
 
     @property
     def tomador_documento(self):
-        tomador = self.secoes.get('Tomador') or {}
+        tomador = self.secoes.get('Tomador') or self.secoes.get('Tomador/Adquirente') or {}
         value = tomador.get('CPF') or tomador.get('CNPJ') or ''
         return ''.join(ch for ch in value if ch.isdigit())
 
     @property
     def tomador_nome(self):
-        return self.campo('Tomador', 'Nome/Razão Social')
+        return self._campo_em(('Tomador', 'Nome/Razão Social'), ('Tomador/Adquirente', 'Nome/Razão Social'))
 
 
 @dataclass(frozen=True)

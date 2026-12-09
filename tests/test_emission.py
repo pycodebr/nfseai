@@ -67,6 +67,8 @@ def test_prepare_sends_exactly_what_the_browser_sent(session, captured, draft_id
 
 
 def test_prepare_for_cpf_without_address_matches_browser(session, captured):
+    # Desde o remapeamento de dezembro de 2026, `pessoas_pf` é derivado da captura com CNPJ (não foi
+    # recapturado com tomador CPF); veja CHANGELOG.md.
     session.on('GET', f'{APP}/DPS/EmitirNFSe', pf_conferencia().replace('R$ 1.047,51', 'R$ 10,00'))
     client = EmissorNacionalClient(session)
     client.emissao.prepare(pf_request('10.00'))
@@ -228,3 +230,107 @@ def test_emit_stops_if_draft_changed_after_prepare(session, draft_id):
     with pytest.raises(NfseValidationError, match='valor do serviço diferente'):
         EmissorNacionalClient(session).emissao.emit(prepared_pf(draft_id), confirm=True)
     assert session.count('GET', EMIT_PATH) == 0
+
+
+def test_repeated_fields_get_one_value_per_occurrence():
+    from nfseai.client import Emissao
+
+    body = Emissao._build(('A', 'B', 'A'), {'A': ['oculto', 'radio'], 'B': 'x'})
+    assert body == [('A', 'oculto'), ('B', 'x'), ('A', 'radio')]
+    with pytest.raises(PortalChangedError, match='aparece mais vezes'):
+        Emissao._build(('A', 'A'), {'A': ['so-um']})
+
+
+def test_new_portal_fields_follow_the_browser(session, captured):
+    EmissorNacionalClient(session).emissao.prepare(pj_request())
+
+    pessoas = as_pairs(session.last_body(f'{APP}/DPS/Pessoas'))
+    assert ['MotivoEmissao', ''] in pessoas
+    assert ['Prestador.TipoPessoa', 'Prestador'] in pessoas
+    assert ['Tomador.TipoPessoa', 'Tomador'] in pessoas
+    assert ['Intermediario.TipoPessoa', 'Nenhum'] in pessoas
+    assert [v for k, v in pessoas if k == 'Tomador.LocalDomicilio'] == ['1', '0']
+    tributacao = as_pairs(session.last_body(f'{APP}/DPS/Tributacao'))
+    assert [v for k, v in tributacao if k == 'ISSQN.HaSuspensao'] == ['NAO', '0']
+    assert ['ISSQN.HaAjusteValorBC', '0'] in tributacao
+    assert 'ISSQN.HaDeducaoReducao' not in [k for k, _ in tributacao]
+
+
+def test_incidence_lookup_sends_the_customer(session):
+    EmissorNacionalClient(session).emissao.prepare(pj_request())
+
+    params = next(
+        kwargs['params'] for method, path, kwargs in session.calls if path.endswith('/VerificarIncidencia')
+    )
+    assert params['inscTom'] == '11.444.777/0001-61'
+    assert params['cMunDest'] == '' and params['inscDest'] == ''
+
+
+@pytest.mark.parametrize(('nome', 'valor'), [
+    ('ValorTributos.ExigeGrupoIbsCbs', 'SIM'),
+    ('ISSQN.EhImportacao', 'True'),
+])
+def test_ibs_cbs_or_import_flag_on_values_screen_is_refused(session, nome, valor):
+    pattern = rf'(name="{re.escape(nome)}"[^>]*value=")[^"]*(")'
+    page = load('form-step3.html')
+    changed = re.sub(pattern, rf'\g<1>{valor}\g<2>', page)
+    assert changed != page
+    session.on('GET', f'{APP}/DPS/Tributacao', changed)
+    with pytest.raises(UnsupportedScenario, match=re.escape(nome)):
+        EmissorNacionalClient(session).emissao.prepare(pj_request())
+    assert session.count('POST', f'{APP}/DPS/Tributacao') == 0
+
+
+def test_competence_on_or_after_mandatory_ibs_cbs_date_is_refused(session):
+    page = load('form-step1.html').replace("'01/01/2027'", "'01/11/2026'")
+    session.on('GET', f'{APP}/DPS/Pessoas', page)
+    with pytest.raises(UnsupportedScenario, match='IBS/CBS'):
+        EmissorNacionalClient(session).emissao.prepare(pj_request())
+    assert session.count('POST', f'{APP}/DPS/Pessoas') == 0
+
+
+def test_missing_ibs_cbs_date_stops_before_posting(session):
+    page = re.sub(r"var dtObrigatorioIBSCBS = '[^']*';", '', load('form-step1.html'))
+    assert page != load('form-step1.html')
+    session.on('GET', f'{APP}/DPS/Pessoas', page)
+    with pytest.raises(PortalChangedError, match='IBS/CBS'):
+        EmissorNacionalClient(session).emissao.prepare(pj_request())
+    assert session.count('POST', f'{APP}/DPS/Pessoas') == 0
+
+
+def test_repeated_field_without_its_hidden_input_stops_before_posting(session):
+    page = re.sub(r'<input[^>]*name="ISSQN\.HaSuspensao"[^>]*type="hidden"[^>]*/?>', '', load('form-step3.html'))
+    assert page != load('form-step3.html')
+    session.on('GET', f'{APP}/DPS/Tributacao', page)
+    with pytest.raises(PortalChangedError, match='ISSQN.HaSuspensao'):
+        EmissorNacionalClient(session).emissao.prepare(pj_request())
+    assert session.count('POST', f'{APP}/DPS/Tributacao') == 0
+
+
+def test_extra_values_for_a_repeated_field_are_an_error():
+    from nfseai.client import Emissao
+
+    with pytest.raises(PortalChangedError, match='mais valores'):
+        Emissao._build(('A',), {'A': ['um', 'dois']})
+
+
+def test_preselected_retention_on_values_screen_is_refused(session):
+    original = load('form-step3.html')
+    page = re.sub(r'checked="checked"([^>]*name="ISSQN\.HaRetencao"[^>]*value=")0"', r'\1"0"', original)
+    assert page != original, 'o botão "não" de retenção deveria vir marcado na fixture'
+    marked = re.sub(r'(<input[^>]*name="ISSQN\.HaRetencao"[^>]*value="1")', r'\1 checked="checked"', page)
+    assert marked != page
+    page = marked
+    session.on('GET', f'{APP}/DPS/Tributacao', page)
+    with pytest.raises(UnsupportedScenario, match='ISSQN.HaRetencao'):
+        EmissorNacionalClient(session).emissao.prepare(pj_request())
+    assert session.count('POST', f'{APP}/DPS/Tributacao') == 0
+
+
+def test_competence_before_ibs_cbs_acceptance_date_is_refused(session):
+    page = load('form-step1.html').replace("dtAceiteIBSCBS = '01/01/2026'", "dtAceiteIBSCBS = '01/12/2026'")
+    assert page != load('form-step1.html')
+    session.on('GET', f'{APP}/DPS/Pessoas', page)
+    with pytest.raises(UnsupportedScenario, match='anterior'):
+        EmissorNacionalClient(session).emissao.prepare(pj_request())
+    assert session.count('POST', f'{APP}/DPS/Pessoas') == 0

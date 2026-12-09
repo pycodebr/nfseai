@@ -192,7 +192,7 @@ def build_parser():
     _add_period_args(add('emitidas', 'lista NFS-e emitidas'))
     _add_period_args(add('recebidas', 'lista NFS-e recebidas'))
     nota = add('nota', 'detalhe de uma NFS-e')
-    nota.add_argument('chave', help='chave de acesso de 50 dígitos')
+    nota.add_argument('chave', help='chave de acesso de 50 caracteres')
 
     add('rascunhos', 'lista rascunhos do portal')
     excluir = add('rascunho-excluir', 'exclui um rascunho do portal')

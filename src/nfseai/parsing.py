@@ -7,7 +7,11 @@ from .errors import NfseAuthError, PortalChangedError
 from .models import CancelPreview, NotaDetalhe, NotaResumo, NotasPage, Rascunho
 from .values import clean, parse_money
 
-CHAVE_RE = re.compile(r'(?<!\d)(\d{50})(?!\d)')
+# Chave de acesso da NFS-e (50 caracteres): município (7), ambiente (1), tipo de inscrição (1),
+# inscrição federal (14, alfanumérica com o CNPJ alfanumérico), número da NFS-e (13), ano/mês (4),
+# código (9) e dígito verificador (1). Desde dezembro de 2026 o portal gera o código com letras
+# (ex.: ...2507 48271KQ7M 3); antes eram só dígitos.
+CHAVE_RE = re.compile(r'(?<![0-9A-Za-z])(\d{9}[0-9A-Z]{14}\d{17}[0-9A-Z]{10})(?![0-9A-Za-z])')
 
 
 def soup_of(html):
@@ -179,7 +183,8 @@ def parse_nota_detalhe(html):
             fields[clean(label.get_text(' '))] = clean(value.get_text(' '))
         if fields:
             secoes[clean(title.get_text(' '))] = fields
-    chave = (secoes.get('Identificação da NFS-e') or {}).get('Chave de acesso', '')
+    identificacao = secoes.get('Identificação da NFS-e') or secoes.get('Informações da NFS-e') or {}
+    chave = identificacao.get('Chave de acesso', '')
     if not CHAVE_RE.fullmatch(chave):
         raise PortalChangedError('página da NFS-e sem chave de acesso reconhecível')
     row_key = ''

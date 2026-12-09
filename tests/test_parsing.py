@@ -101,3 +101,48 @@ def test_validation_errors():
         '<span class="field-validation-error">CPF inválido</span>'
     )
     assert parse_validation_errors(html) == ['CPF inválido', 'Informe o tomador.']
+
+
+def test_access_key_accepts_the_alphanumeric_code():
+    from nfseai.parsing import CHAVE_RE
+
+    prefixo = '4199999' + '2' + '2' + '11222333000181'
+    nova = prefixo + '0000000000001' + '2507' + '48271KQ7M' + '3'
+    antiga = prefixo + '0000000000002' + '2506' + '123456789' + '0'
+    assert len(nova) == len(antiga) == 50
+    assert CHAVE_RE.fullmatch(nova) and CHAVE_RE.fullmatch(antiga)
+    assert CHAVE_RE.findall(f'Chave de Acesso: {nova} Município') == [nova]
+    assert not CHAVE_RE.fullmatch(nova.lower())
+    assert not CHAVE_RE.fullmatch(nova[:-1])
+
+
+def test_invoice_page_with_december_2026_layout():
+    from nfseai.parsing import parse_nota_detalhe
+
+    chave = '4199999' + '2' + '2' + '11222333000181' + '0000000000001' + '2507' + '48271KQ7M' + '3'
+
+    def painel(titulo, campos):
+        grupos = ''.join(
+            f'<div class="form-group"><label><span>{rotulo}</span></label>'
+            f'<span class="form-control-static texto">{valor}</span></div>'
+            for rotulo, valor in campos
+        )
+        return f'<div class="panel panel-default panelExterno"><h3 class="panel-title">{titulo}</h3>{grupos}</div>'
+
+    html = '<html><body>' + ''.join([
+        painel('Informações da NFS-e', [('Chave de acesso', chave), ('Número', '1'), ('Situação', '100 - NFS-e Gerada'),
+                                        ('Data de geração', '15/07/2025 às 10:00:00-03:00')]),
+        painel('Informações da DPS', [('Número', '1'), ('Série', '70000')]),
+        painel('Tomador/Adquirente', [('CNPJ', '11.444.777/0001-61'), ('Nome/Razão Social', 'TOMADORA EXEMPLO LTDA')]),
+        painel('ISSQN', [('Valor do Serviço', 'R$ 10,00')]),
+    ]) + '</body></html>'
+    nota = parse_nota_detalhe(html)
+    assert nota.chave_acesso == chave
+    assert nota.numero_nfse == '1'
+    assert nota.situacao == '100 - NFS-e Gerada'
+    assert nota.data_geracao.startswith('15/07/2025')
+    assert (nota.numero_dps, nota.serie_dps) == ('1', '70000')
+    assert nota.tomador_documento == '11444777000161'
+    assert nota.tomador_nome == 'TOMADORA EXEMPLO LTDA'
+    assert str(nota.valor_servico) == '10.00'
+    assert not nota.cancelada

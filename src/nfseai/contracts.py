@@ -1,4 +1,9 @@
-"""Contrato dos formulários da emissão completa, capturado do portal em 09/11/2026.
+"""Contrato dos formulários da emissão completa, capturado do portal em 09/11/2026 e
+remapeado em 09/12/2026 (campos MotivoEmissao e *.TipoPessoa, CST/cClassTrib do
+IBS/CBS no serviço, ajuste de base de cálculo no lugar da dedução/redução).
+
+Campos repetidos (ex.: ISSQN.HaSuspensao) são enviados duas vezes pelo navegador, um
+pelo campo oculto e outro pelo botão de opção; a ordem e a repetição seguem a captura.
 
 Cada passo lista, na ordem em que o navegador envia, os campos do POST (`*_FIELDS`)
 e os campos que existem no HTML mas não são enviados no cenário mapeado
@@ -12,11 +17,14 @@ uma mudança no formulário pode alterar o conteúdo fiscal da nota.
 PESSOAS_FIELDS = (
     'NotaDoMei',
     'Prestador.LocalDomicilio',
-    'PreencherInfoIBSCBS',
     'DataCompetencia',
+    'PreencherInfoIBSCBS',
+    'PreencherInfoIBSCBS',
+    'TipoEmitente',
+    'MotivoEmissao',
     'SerieDPS',
     'NumeroDPS',
-    'TipoEmitente',
+    'Prestador.TipoPessoa',
     'Prestador.EnderecoNacional.NomeMunicipio',
     'Prestador.EnderecoNacional.CodigoMunicipio',
     'Prestador.InscricaoMunicipal',
@@ -32,6 +40,8 @@ PESSOAS_FIELDS = (
     'Prestador.EnderecoNacional.Numero',
     'Prestador.EnderecoNacional.Complemento',
     'Prestador.EnderecoNacional.Bairro',
+    'Tomador.TipoPessoa',
+    'Tomador.LocalDomicilio',
     'Tomador.LocalDomicilio',
     'Tomador.Inscricao',
     'Tomador.InscricaoMunicipal',
@@ -57,6 +67,7 @@ PESSOAS_FIELDS = (
     'Tomador.EnderecoExterior.EstadoProvinciaRegiao',
     'Tomador.EnderecoExterior.NomePais',
     'Tomador.EnderecoExterior.CodigoPais',
+    'Intermediario.TipoPessoa',
     'Intermediario.LocalDomicilio',
     'Intermediario.Inscricao',
     'Intermediario.InscricaoMunicipal',
@@ -117,6 +128,7 @@ PESSOAS_KNOWN_UNSENT = frozenset({
     'Destinatario.EnderecoExterior.CodigoPais',
     'Intermediario.NIFInformado',
     'Intermediario.InformarEndereco',
+    'MotivoEmissaoVisual',  # select desabilitado; o valor vai no oculto MotivoEmissao
 })
 
 SERVICO_FIELDS = (
@@ -140,6 +152,8 @@ SERVICO_FIELDS = (
     'MunicipioIncidencia.EhConvenioVigente',
     'MunicipioIncidencia.Nome',
     'ServicoPrestado.CodigoNBS',
+    'ServicoPrestado.CodigoSituacaoTributaria',
+    'ServicoPrestado.CodigoClassificacaoTributaria',
     'ServicoPrestado.CodigoIndOp',
     'ServicoPrestado.Descricao',
     'Obra.EhObrigatorio',
@@ -176,15 +190,18 @@ SERVICO_FIELDS = (
     'ComercioExterior.ModoPrestacao',
     'ComercioExterior.VinculoPrestacao',
     'ComercioExterior.TipoMoeda',
-    'ComercioExterior.ValorServicoMoedaEstrangeira',
+    'ComercioExterior.NumeroFatura',
+    'ComercioExterior.ValorTotalFatura',
     'ComercioExterior.MecanismoApoioPrestador',
     'ComercioExterior.MecanismoApoioTomador',
     'ComercioExterior.MovimentacaoTempBens',
-    'ComercioExterior.NumeroRE',
-    'ComercioExterior.NumeroDI',
+    'ComercioExterior.NumeroDeclaracaoUnicaExportacao',
+    'ComercioExterior.NumeroDeclaracaoUnicaImportacao',
+    'ComercioExterior.NumeroContratoCambio',
     'ServicoPrestado.CodigoTpOper',
     'ServicoPrestado.ChaveAcessoFornPagRealizado',
     'Complemento.NumeroRespTecnica',
+    'Complemento.DocumentoReferenciaObrigatorio',
     'Complemento.DocumentoReferencia',
     'Complemento.InformacoesComplementares',
     'Complemento.Pedido.NumeroPedido',
@@ -197,6 +214,8 @@ SERVICO_KNOWN_UNSENT = frozenset({
     'InformarDadosEvento',
     'Evento.TipoInformacao',
     'ComercioExterior.CompartilharComMDIC',
+    'Evento.CodigoMunicipioEvento',
+    'Imoveis.CodigoMunicipio',
 })
 
 TRIBUTACAO_FIELDS = (
@@ -204,35 +223,45 @@ TRIBUTACAO_FIELDS = (
     'ISSQN.AliquotaDeveSerInformada',
     'ISSQN.TipoImunidade',
     'ValorTributos.PreencherInfoIBSCBS',
+    'ValorTributos.ExigeGrupoIbsCbs',
     'ValorTributos.ExigeGrupoTributacaoRegular',
     'ValorTributos.PermiteDiferimento',
     'ValorTributos.PossibilidadeCreditoPresumido',
+    'ISSQN.EhImportacao',
     'Valores.ValorServico',
-    'Valores.ValorRecebidoIntermediario',
     'Valores.ValorDescontoIncondicionado',
     'Valores.ValorDescontoCondicionado',
     'ISSQN.TributacaoISSQN',
     'ISSQN.RegimeEspecial',
+    'ISSQN.HaSuspensao',
     'ISSQN.HaSuspensao',
     'ISSQN.TipoSuspensaoISSQN',
     'ISSQN.NumeroProcesso',
     'ISSQN.HaRetencao',
     'ISSQN.AliquotaInformada',
     'ISSQN.HaBeneficioMunicipal',
+    'ISSQN.HaBeneficioMunicipal',
     'ISSQN.IdBM',
     'ISSQN.ValorMonetarioReducaoBCObrigatorio',
     'ISSQN.ValorMonetarioReducaoBC',
     'ISSQN.ValorPercentualReducaoBCObrigatorio',
     'ISSQN.ValorPercentualReducaoBC',
-    'ISSQN.HaDeducaoReducao',
-    'ISSQN.HaDeducaoReducao',
-    'DeducaoReducao.TipoDeducaoReducaoObrigatorio',
-    'DeducaoReducao.ValorMonetario',
-    'DeducaoReducao.ValorPercentual',
-    'DeducaoReducao.ValorCalculado',
     'ISSQN.Aliquota',
     'ISSQN.BaseDeCalculo',
     'ISSQN.Valor',
+    'ValorTributos.CodigoSituacaoTributaria',
+    'ValorTributos.CodigoClassificacaoTributaria',
+    'ValorTributos.InfoTributacaoRegular.CodigoSituacaoTributariaRegular',
+    'ValorTributos.InfoTributacaoRegular.CodigoClassificacaoTributariaRegular',
+    'ValorTributos.InfoDiferimento.PercentualDiferimentoMunicipal',
+    'ValorTributos.InfoDiferimento.PercentualDiferimentoEstadual',
+    'ValorTributos.InfoDiferimento.PercentualDiferimentoCBS',
+    'ValorTributos.CodigoCreditoPresumido',
+    'ISSQN.HaAjusteValorBC',
+    'ValoresAjusteBC.ValorMonetario',
+    'ValoresAjusteBC.ValorPercentual',
+    'ValoresAjusteBC.ValorCalculado',
+    'ValoresAjusteBC.VAjusteBCIBSCBSComEx',
     'TributacaoFederal.PISCofins.EhObrigatorio',
     'TributacaoFederal.PISCofins.SituacaoTributaria',
     'TributacaoFederal.PISCofins.BaseDeCalculo',
@@ -244,14 +273,6 @@ TRIBUTACAO_FIELDS = (
     'TributacaoFederal.ValorIRRF',
     'TributacaoFederal.ValorCSLL',
     'TributacaoFederal.ValorCP',
-    'ValorTributos.CodigoSituacaoTributaria',
-    'ValorTributos.CodigoClassificacaoTributaria',
-    'ValorTributos.InfoTributacaoRegular.CodigoSituacaoTributariaRegular',
-    'ValorTributos.InfoTributacaoRegular.CodigoClassificacaoTributariaRegular',
-    'ValorTributos.InfoDiferimento.PercentualDiferimentoMunicipal',
-    'ValorTributos.InfoDiferimento.PercentualDiferimentoEstadual',
-    'ValorTributos.InfoDiferimento.PercentualDiferimentoCBS',
-    'ValorTributos.CodigoCreditoPresumido',
     'ValorTributos.ValorTotalFederal',
     'ValorTributos.ValorTotalEstadual',
     'ValorTributos.ValorTotalMunicipal',
@@ -264,4 +285,16 @@ TRIBUTACAO_FIELDS = (
 
 TRIBUTACAO_KNOWN_UNSENT = frozenset({
     'ISSQN.TipoRetencao',
+    'ValoresAjusteBC.InformarDocumento',
 })
+
+# Campos que o navegador envia mais de uma vez, com a ordem dos elementos no HTML
+# ('hidden' = campo oculto, 'radio' = grupo de botões de opção). O cliente confere esse
+# padrão no formulário ao vivo, porque a checagem por nome não percebe se o portal tirar
+# o oculto ou inverter a ordem (o ASP.NET usa o primeiro valor recebido).
+REPEATED_FIELDS = {
+    'PreencherInfoIBSCBS': ('hidden', 'radio'),
+    'Tomador.LocalDomicilio': ('radio', 'hidden'),
+    'ISSQN.HaSuspensao': ('hidden', 'radio'),
+    'ISSQN.HaBeneficioMunicipal': ('hidden', 'radio'),
+}
